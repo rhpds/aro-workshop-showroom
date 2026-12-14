@@ -1,0 +1,24 @@
+---
+become_override: false
+silent: false
+
+aro_hcp_developer_tools_cluster_name: "{{ aro_hcp_cluster_name | default('aro' + guid) }}"
+aro_hcp_developer_tools_kubeconfig_dir: "{{ lookup('env', 'HOME') }}/.kube"
+aro_hcp_developer_tools_kubeconfig: >-
+  {{ aro_hcp_keycloak_kubeconfig
+     | default(aro_hcp_developer_tools_kubeconfig_dir ~ '/aro-hcp-' ~ aro_hcp_developer_tools_cluster_name ~ '.kubeconfig') }}
+
+aro_hcp_developer_tools_install_web_terminal: true
+aro_hcp_developer_tools_web_terminal_channel: fast
+aro_hcp_developer_tools_web_terminal_namespace: openshift-operators
+
+aro_hcp_developer_tools_install_devspaces: true
+aro_hcp_developer_tools_devspaces_channel: stable
+aro_hcp_developer_tools_devspaces_namespace: openshift-devspaces
+aro_hcp_developer_tools_devspaces_checluster_name: devspaces
+
+# Disable idling for workshop clusters (students step away during labs).
+aro_hcp_developer_tools_devspaces_disable_idling: true
+
+aro_hcp_developer_tools_olm_wait_retries: 60
+aro_hcp_developer_tools_olm_wait_delay: 15

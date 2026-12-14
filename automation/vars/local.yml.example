@@ -1,0 +1,35 @@
+---
+# Copy to local.yml (gitignored) and fill in a service principal that can
+# create resource groups, networks, Key Vault, managed identities, role
+# assignments, and Microsoft.RedHatOpenShift/hcpOpenShiftClusters.
+#
+# guid becomes the cluster name aro<guid>. Keep it short: the Key Vault
+# is named kvaro<guid> and Azure limits that name to 24 characters.
+guid: "hcp01"
+
+azure_subscription: "00000000-0000-0000-0000-000000000000"
+
+# Local dev: use your existing `az login` session (make cluster on a laptop).
+aro_hcp_use_current_az_login: true
+
+# RHPDS / CI: set aro_hcp_use_current_az_login false and fill in the SP.
+# azure_service_principal_id: "00000000-0000-0000-0000-000000000000"
+# azure_service_principal_password: "replace-me"
+# azure_tenant: "00000000-0000-0000-0000-000000000000"
+
+# ARO HCP regions include eastus2, canadacentral, brazilsouth, westeurope, eastasia.
+aro_hcp_cluster_location: eastus2
+
+aro_hcp_cluster_version: "5.0"
+aro_hcp_cluster_np_version: "5.0.4"
+
+# Red Hat pull secret (not passed to az aro hcp cluster create; injected as
+# kube-system/additional-pull-secret before operators — same as RHPDS ocp4_pull_secret).
+# aro_hcp_pull_secret_file: "{{ lookup('env', 'HOME') }}/Downloads/pull-secret.txt"
+
+# Keycloak console login (realm user admin) and Keycloak admin console
+cluster_admin_password: "replace-with-a-strong-password"
+
+# Installed after Keycloak by aro_hcp_developer_tools (make cluster).
+# aro_hcp_developer_tools_install_web_terminal: true
+# aro_hcp_developer_tools_install_devspaces: true

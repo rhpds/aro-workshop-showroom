@@ -1,0 +1,54 @@
+---
+- name: "Ensure namespace exists ({{ _olm_package_name }})"
+  when: _olm_create_namespace | default(false) | bool
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    definition:
+      apiVersion: v1
+      kind: Namespace
+      metadata:
+        name: "{{ _olm_namespace }}"
+
+- name: "Ensure OperatorGroup exists ({{ _olm_package_name }})"
+  when: _olm_create_operatorgroup | default(false) | bool
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    definition: "{{ lookup('template', 'operatorgroup.yaml.j2') | from_yaml }}"
+
+- name: "Create Subscription ({{ _olm_package_name }})"
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    definition: "{{ lookup('template', 'subscription.yaml.j2') | from_yaml }}"
+
+- name: "Wait for Subscription currentCSV ({{ _olm_package_name }})"
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    api_version: operators.coreos.com/v1alpha1
+    kind: Subscription
+    name: "{{ _olm_subscription_name }}"
+    namespace: "{{ _olm_namespace }}"
+  register: r_olm_subscription
+  until:
+    - r_olm_subscription.resources | length > 0
+    - r_olm_subscription.resources[0].status.currentCSV is defined
+    - r_olm_subscription.resources[0].status.currentCSV | length > 0
+  retries: "{{ aro_hcp_developer_tools_olm_wait_retries }}"
+  delay: "{{ aro_hcp_developer_tools_olm_wait_delay }}"
+
+- name: "Wait for CSV Succeeded ({{ _olm_package_name }})"
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    api_version: operators.coreos.com/v1alpha1
+    kind: ClusterServiceVersion
+    name: "{{ r_olm_subscription.resources[0].status.currentCSV }}"
+    namespace: "{{ _olm_namespace }}"
+  register: r_olm_csv
+  until:
+    - r_olm_csv.resources | length > 0
+    - r_olm_csv.resources[0].status.phase is defined
+    - r_olm_csv.resources[0].status.phase == "Succeeded"
+  retries: "{{ aro_hcp_developer_tools_olm_wait_retries }}"
+  delay: "{{ aro_hcp_developer_tools_olm_wait_delay }}"

@@ -19,10 +19,12 @@ az version
 [source,texinfo]
 ----
 {
-  "azure-cli": "2.78.0",
-  "azure-cli-core": "2.78.0",
+  "azure-cli": "2.86.0",
+  "azure-cli-core": "2.86.0",
   "azure-cli-telemetry": "1.1.0",
-  "extensions": {}
+  "extensions": {
+    "aro": "1.0.14"
+  }
 }
 ----
 
@@ -36,10 +38,10 @@ oc version
 .Sample Output
 [source,texinfo]
 ----
-Client Version: 4.17.27
-Kustomize Version: v5.0.4-0.20230601165947-6ce0bf390ce3
-Server Version: 4.17.27
-Kubernetes Version: v1.30.11
+Client Version: 4.21.15
+Kustomize Version: v5.7.1
+Server Version: 5.0.4
+Kubernetes Version: v1.36.6
 ----
 
 You are ready to start using your ARO cluster.

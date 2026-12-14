@@ -1,0 +1,14 @@
+---
+namespace: aro_workshop
+name: automation
+version: "0.1.0"
+readme: README.md
+authors:
+  - Red Hat GPTE
+description: >-
+  ARO HCP cluster provisioning, Keycloak external-auth, and developer tools
+  (Web Terminal and Dev Spaces) for the ARO workshop.
+  Cluster and Keycloak roles copied from rhpds/aro-hcp-sandbox-workshop.
+repository: https://github.com/rhpds/aro-workshop-showroom
+license:
+  - Apache-2.0

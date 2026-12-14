@@ -1,0 +1,35 @@
+---
+# NSG-scoped roles before cluster create (Microsoft quickstart / Bicep template).
+
+- name: Assign control plane operator roles on NSG
+  ansible.builtin.command: >-
+    az role assignment create
+    --assignee-object-id "{{ item.pid }}"
+    --assignee-principal-type ServicePrincipal
+    --role "{{ item.role }}"
+    --scope "{{ _net_ids.nsg }}"
+  loop:
+    - { pid: "{{ _mi_ids.cp_control_plane_pid }}", role: "{{ _roles.hcp_control_plane_operator }}" }
+    - { pid: "{{ _mi_ids.cp_cloud_controller_manager_pid }}", role: "{{ _roles.cloud_controller_manager }}" }
+    - { pid: "{{ _mi_ids.cp_file_csi_driver_pid }}", role: "{{ _roles.file_storage_operator }}" }
+  loop_control:
+    label: "{{ item.pid | regex_search('[^/]+$') }} → {{ item.role | truncate(8, True, '') }}"
+  ignore_errors: true
+
+- name: Assign service MI NSG role
+  ansible.builtin.command: >-
+    az role assignment create
+    --assignee-object-id "{{ _mi_ids.service_pid }}"
+    --assignee-principal-type ServicePrincipal
+    --role "{{ _roles.hcp_service_mi }}"
+    --scope "{{ _net_ids.nsg }}"
+  ignore_errors: true
+
+- name: Assign data plane file storage operator role on NSG
+  ansible.builtin.command: >-
+    az role assignment create
+    --assignee-object-id "{{ _mi_ids.dp_file_csi_driver_pid }}"
+    --assignee-principal-type ServicePrincipal
+    --role "{{ _roles.file_storage_operator }}"
+    --scope "{{ _net_ids.nsg }}"
+  ignore_errors: true

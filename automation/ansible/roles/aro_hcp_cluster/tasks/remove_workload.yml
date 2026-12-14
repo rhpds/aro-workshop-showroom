@@ -1,0 +1,66 @@
+---
+# Teardown order: cluster → RG. Cluster delete removes node pools and in-cluster workloads.
+# Do not delete node pools or external-auth separately (last pool is rejected; Keycloak is on-cluster).
+# Known bug causes stuck resource group if cluster is not deleted first.
+
+- name: Log into Azure with service principal
+  when: not aro_hcp_use_current_az_login | default(false) | bool
+  ansible.builtin.command: >-
+    az login --service-principal
+    -u "{{ aro_hcp_cluster_azure_sp_id }}"
+    -p "{{ aro_hcp_cluster_azure_sp_password }}"
+    --tenant "{{ aro_hcp_cluster_azure_tenant }}"
+    --output none
+  changed_when: true
+  no_log: true
+
+- name: Set default subscription
+  when: aro_hcp_use_current_az_login | default(false) | bool
+  ansible.builtin.command: >-
+    az account set --subscription "{{ aro_hcp_cluster_azure_subscription }}"
+  changed_when: true
+
+- name: Delete cluster
+  ansible.builtin.command: >-
+    az aro hcp cluster delete
+    --name "{{ aro_hcp_cluster_name }}"
+    --resource-group "{{ aro_hcp_cluster_rg }}"
+    --yes --no-wait
+  register: r_delete_cluster
+  changed_when: true
+  failed_when: false
+
+- name: Wait for cluster deletion (max 120 attempts)
+  ansible.builtin.command: >-
+    az aro hcp cluster show
+    --name "{{ aro_hcp_cluster_name }}"
+    --resource-group "{{ aro_hcp_cluster_rg }}"
+    --query "properties.provisioningState" -o tsv
+  register: r_cluster_state
+  until: r_cluster_state.rc != 0
+  retries: 120
+  delay: 30
+  failed_when: false
+  changed_when: false
+
+- name: Report cluster deletion status
+  ansible.builtin.debug:
+    msg: >-
+      {% if r_cluster_state.rc != 0 %}
+      Cluster {{ aro_hcp_cluster_name }} deleted successfully.
+      {% else %}
+      Cluster {{ aro_hcp_cluster_name }} still deleting after 120 attempts, continuing with destroy.
+      {% endif %}
+
+- name: Delete resource group
+  ansible.builtin.command: >-
+    az group delete
+    --name "{{ aro_hcp_cluster_rg }}"
+    --yes --no-wait
+  changed_when: true
+  failed_when: false
+
+- name: Cluster removal complete
+  when: not silent | bool
+  ansible.builtin.debug:
+    msg: "ARO HCP cluster {{ aro_hcp_cluster_name }} teardown initiated."

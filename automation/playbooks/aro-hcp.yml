@@ -1,0 +1,58 @@
+---
+# Provision or destroy ARO HCP (cluster + Keycloak + developer tools).
+#
+#   ansible-galaxy collection install -r automation/ansible/requirements.yml
+#   cp automation/vars/local.yml.example automation/vars/local.yml
+#   ansible-playbook automation/playbooks/aro-hcp.yml
+#   ansible-playbook automation/playbooks/aro-hcp.yml -e action=destroy
+- name: Create or delete an ARO HCP cluster
+  hosts: localhost
+  connection: local
+  gather_facts: true
+  vars:
+    aro_hcp_vars_file: "{{ playbook_dir }}/../vars/local.yml"
+    # include_vars from local.yml overrides these.
+    aro_hcp_cluster_version: "5.0"
+    aro_hcp_cluster_np_version: "5.0"
+    ACTION: "{{ action | default('provision') }}"
+  pre_tasks:
+    - name: Require local vars
+      ansible.builtin.stat:
+        path: "{{ aro_hcp_vars_file }}"
+      register: aro_hcp_vars_stat
+
+    - name: Stop when local vars are missing
+      when: not aro_hcp_vars_stat.stat.exists
+      ansible.builtin.fail:
+        msg: >-
+          Copy automation/vars/local.yml.example to automation/vars/local.yml
+          and fill in the Azure service principal.
+
+    - name: Load local vars
+      ansible.builtin.include_vars:
+        file: "{{ aro_hcp_vars_file }}"
+
+    - name: Load Red Hat pull secret from file for additional-pull-secret
+      when:
+        - ocp4_pull_secret is not defined or (ocp4_pull_secret | default('') | trim | length == 0)
+        - aro_hcp_pull_secret_file is defined
+        - aro_hcp_pull_secret_file | trim | length > 0
+      ansible.builtin.set_fact:
+        ocp4_pull_secret: "{{ lookup('file', aro_hcp_pull_secret_file) }}"
+
+    - name: Check guid length for the Key Vault name
+      ansible.builtin.assert:
+        that:
+          - guid is defined
+          - guid | length > 0
+          - ('kvaro' ~ guid) | length <= 24
+          - guid is match('^[A-Za-z0-9]+$')
+        fail_msg: >-
+          guid must be alphanumeric. The Key Vault is named kvaro<guid>
+          and that name must be 24 characters or fewer.
+  roles:
+    - role: "{{ playbook_dir }}/../ansible/roles/aro_hcp_cluster"
+    - role: "{{ playbook_dir }}/../ansible/roles/aro_hcp_keycloak_auth"
+      when: ACTION == "provision" or ACTION == "create"
+    - role: "{{ playbook_dir }}/../ansible/roles/aro_hcp_developer_tools"
+      when: ACTION == "provision" or ACTION == "create"

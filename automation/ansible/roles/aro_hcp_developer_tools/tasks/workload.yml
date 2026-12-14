@@ -1,0 +1,62 @@
+---
+- name: Install Web Terminal operator
+  when: aro_hcp_developer_tools_install_web_terminal | bool
+  ansible.builtin.include_tasks: install_olm_subscription.yml
+  vars:
+    _olm_subscription_name: web-terminal
+    _olm_package_name: web-terminal
+    _olm_namespace: "{{ aro_hcp_developer_tools_web_terminal_namespace }}"
+    _olm_channel: "{{ aro_hcp_developer_tools_web_terminal_channel }}"
+    _olm_csv_prefix: web-terminal
+    _olm_create_namespace: false
+    _olm_create_operatorgroup: false
+
+- name: Wait for Web Terminal controller Deployment
+  when: aro_hcp_developer_tools_install_web_terminal | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    api_version: apps/v1
+    kind: Deployment
+    name: web-terminal-controller
+    namespace: "{{ aro_hcp_developer_tools_web_terminal_namespace }}"
+  register: r_web_terminal_deploy
+  until:
+    - r_web_terminal_deploy.resources | length > 0
+    - r_web_terminal_deploy.resources[0].status.availableReplicas | default(0) | int >= 1
+  retries: 40
+  delay: 15
+
+- name: Install Dev Spaces operator
+  when: aro_hcp_developer_tools_install_devspaces | bool
+  ansible.builtin.include_tasks: install_olm_subscription.yml
+  vars:
+    _olm_subscription_name: devspaces
+    _olm_package_name: devspaces
+    _olm_namespace: "{{ aro_hcp_developer_tools_devspaces_namespace }}"
+    _olm_channel: "{{ aro_hcp_developer_tools_devspaces_channel }}"
+    _olm_csv_prefix: devspacesoperator
+    _olm_create_namespace: true
+    _olm_create_operatorgroup: true
+
+- name: Create Dev Spaces CheCluster
+  when: aro_hcp_developer_tools_install_devspaces | bool
+  kubernetes.core.k8s:
+    state: present
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    definition: "{{ lookup('template', 'checluster.yaml.j2') | from_yaml }}"
+
+- name: Wait for Dev Spaces dashboard pod
+  when: aro_hcp_developer_tools_install_devspaces | bool
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ aro_hcp_developer_tools_kubeconfig }}"
+    api_version: v1
+    kind: Pod
+    namespace: "{{ aro_hcp_developer_tools_devspaces_namespace }}"
+    label_selectors:
+      - component=devspaces-dashboard
+  register: r_devspaces_dashboard
+  until:
+    - r_devspaces_dashboard.resources | length > 0
+    - r_devspaces_dashboard.resources[0].status.phase | default('') == 'Running'
+  retries: 40
+  delay: 15

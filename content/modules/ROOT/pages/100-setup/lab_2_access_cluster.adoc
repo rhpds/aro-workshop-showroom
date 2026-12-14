@@ -13,10 +13,10 @@ az account set --subscription {azure_subscription}
 +
 [source,sh,role=execute]
 ----
-az aro show \
+az aro hcp show \
   --resource-group openenv-${GUID} \
   --name aro-cluster-${GUID} \
-  --query "provisioningState" -o tsv
+  --query "properties.provisioningState" -o tsv
 ----
 +
 .Sample Output

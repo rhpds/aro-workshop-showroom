@@ -1,0 +1,156 @@
+---
+- name: Validate required variables
+  ansible.builtin.assert:
+    that:
+      - aro_hcp_keycloak_cluster_name is defined
+      - aro_hcp_keycloak_cluster_name | length > 0
+      - aro_hcp_keycloak_admin_password is defined
+      - aro_hcp_keycloak_admin_password != 'REPLACE_ME'
+    fail_msg: >-
+      Cluster name and admin password must be set.
+      Ensure guid and ADMIN_PASSWORD are provided.
+
+# Step 9: Install oc CLI (Linux bastion). On macOS, use brew-installed oc.
+- name: Install oc CLI on Linux
+  become: true
+  ansible.builtin.shell: |
+    set -euo pipefail
+    curl -sLo /tmp/openshift-client-linux.tar.gz \
+      "https://mirror.openshift.com/pub/openshift-v4/clients/ocp/stable-{{ aro_hcp_keycloak_oc_version }}/openshift-client-linux.tar.gz"
+    tar xzf /tmp/openshift-client-linux.tar.gz -C /usr/local/bin oc kubectl
+    chmod +x /usr/local/bin/oc /usr/local/bin/kubectl
+  args:
+    executable: /bin/bash
+    creates: /usr/local/bin/oc
+  when: ansible_facts.system != 'Darwin'
+
+- name: Verify oc client is available
+  ansible.builtin.command: oc version --client
+  changed_when: false
+
+# Step 10: Break-glass kubeconfig (must match live cluster API after rebuild with same guid)
+- name: Get cluster API URL from Azure
+  ansible.builtin.command: >-
+    az aro hcp cluster show
+    --name "{{ aro_hcp_keycloak_cluster_name }}"
+    --resource-group "{{ aro_hcp_keycloak_cluster_rg }}"
+    --query properties.api.url -o tsv
+  register: r_cluster_api_url
+  changed_when: false
+
+- name: Stat existing kubeconfig
+  ansible.builtin.stat:
+    path: "{{ aro_hcp_keycloak_kubeconfig }}"
+  register: r_kubeconfig_stat
+
+- name: Read API server from existing kubeconfig
+  when: r_kubeconfig_stat.stat.exists
+  ansible.builtin.command: >-
+    kubectl config view --minify
+    -o jsonpath={.clusters[0].cluster.server}
+  environment:
+    KUBECONFIG: "{{ aro_hcp_keycloak_kubeconfig }}"
+  register: r_kubeconfig_server
+  changed_when: false
+  failed_when: false
+
+- name: Remove stale kubeconfig when API server does not match cluster
+  when:
+    - r_kubeconfig_stat.stat.exists
+    - (r_kubeconfig_server.stdout | default('') | trim) != (r_cluster_api_url.stdout | trim)
+  ansible.builtin.file:
+    path: "{{ aro_hcp_keycloak_kubeconfig }}"
+    state: absent
+
+- name: Ensure .kube directory exists for azure user
+  ansible.builtin.file:
+    path: "{{ aro_hcp_keycloak_kubeconfig_dir }}"
+    state: directory
+    mode: "0700"
+
+- name: Ensure .kube directory exists for root
+  when: aro_hcp_keycloak_install_root_kubeconfig | default(false) | bool
+  become: true
+  ansible.builtin.file:
+    path: /root/.kube
+    state: directory
+    mode: "0700"
+
+- name: Request break-glass admin kubeconfig
+  ansible.builtin.command: >-
+    az aro hcp cluster request-credential
+    --admin
+    --overwrite-existing
+    --name "{{ aro_hcp_keycloak_cluster_name }}"
+    --resource-group "{{ aro_hcp_keycloak_cluster_rg }}"
+    --file {{ aro_hcp_keycloak_kubeconfig }}
+  register: r_request_credential
+  changed_when: true
+
+- name: Confirm kubeconfig points at the current cluster API
+  ansible.builtin.command: >-
+    kubectl config view --minify
+    -o jsonpath={.clusters[0].cluster.server}
+  environment:
+    KUBECONFIG: "{{ aro_hcp_keycloak_kubeconfig }}"
+  register: r_kubeconfig_server_after
+  changed_when: false
+  failed_when: (r_kubeconfig_server_after.stdout | trim) != (r_cluster_api_url.stdout | trim)
+
+- name: Copy kubeconfig to root
+  when: aro_hcp_keycloak_install_root_kubeconfig | default(false) | bool
+  become: true
+  ansible.builtin.copy:
+    src: "{{ aro_hcp_keycloak_kubeconfig }}"
+    dest: /root/.kube/config
+    remote_src: true
+    mode: "0600"
+
+- name: Verify cluster access
+  ansible.builtin.command: oc whoami
+  environment:
+    KUBECONFIG: "{{ aro_hcp_keycloak_kubeconfig }}"
+  register: r_whoami
+  changed_when: false
+
+- name: Validate break-glass credentials
+  ansible.builtin.assert:
+    that:
+      - r_whoami.rc == 0
+      - r_whoami.stdout is search('break-glass')
+    fail_msg: "Expected break-glass user, got {{ r_whoami.stdout }}"
+
+# Step 10b: Inject Red Hat registry pull secret into kube-system
+# ARO HCP propagates a secret named "additional-pull-secret" in kube-system
+# to all new namespaces automatically — no per-namespace injection needed.
+- name: Write pull secret to temporary file
+  ansible.builtin.copy:
+    content: "{{ ocp4_pull_secret }}"
+    dest: /tmp/.rh-pull-secret.json
+    mode: "0600"
+  when: ocp4_pull_secret is defined
+
+- name: Create additional-pull-secret in kube-system
+  ansible.builtin.command: >-
+    oc create secret generic additional-pull-secret
+    --from-file=.dockerconfigjson=/tmp/.rh-pull-secret.json
+    --type=kubernetes.io/dockerconfigjson
+    -n kube-system
+  environment:
+    KUBECONFIG: "{{ aro_hcp_keycloak_kubeconfig }}"
+  register: r_create_pull_secret
+  changed_when: r_create_pull_secret.rc == 0
+  failed_when:
+    - r_create_pull_secret.rc != 0
+    - "'already exists' not in r_create_pull_secret.stderr"
+  when: ocp4_pull_secret is defined
+
+- name: Remove temporary pull secret file
+  ansible.builtin.file:
+    path: /tmp/.rh-pull-secret.json
+    state: absent
+
+- name: Pre workload tasks complete
+  when: not silent | bool
+  ansible.builtin.debug:
+    msg: "Cluster access verified as {{ r_whoami.stdout }}"

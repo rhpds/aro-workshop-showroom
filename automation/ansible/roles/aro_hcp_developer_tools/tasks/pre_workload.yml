@@ -1,0 +1,35 @@
+---
+- name: Require break-glass kubeconfig from Keycloak pre_workload
+  ansible.builtin.stat:
+    path: "{{ aro_hcp_developer_tools_kubeconfig }}"
+  register: r_developer_tools_kubeconfig
+
+- name: Stop when kubeconfig is missing
+  when: not r_developer_tools_kubeconfig.stat.exists
+  ansible.builtin.fail:
+    msg: >-
+      Kubeconfig not found at {{ aro_hcp_developer_tools_kubeconfig }}.
+      Run aro_hcp_keycloak_auth (or request cluster credentials) before developer tools.
+
+- name: Get cluster API URL from Azure
+  ansible.builtin.command: >-
+    az aro hcp cluster show
+    --name "{{ aro_hcp_developer_tools_cluster_name }}"
+    --resource-group "{{ aro_hcp_cluster_rg | default(aro_hcp_developer_tools_cluster_name ~ '-aro-hcp-rg') }}"
+    --query properties.api.url -o tsv
+  register: r_devtools_cluster_api
+  changed_when: false
+
+- name: Confirm kubeconfig API server matches cluster
+  ansible.builtin.command: oc whoami --show-server
+  environment:
+    KUBECONFIG: "{{ aro_hcp_developer_tools_kubeconfig }}"
+  register: r_devtools_kc_server
+  changed_when: false
+  failed_when: (r_devtools_kc_server.stdout | trim) != (r_devtools_cluster_api.stdout | trim)
+
+- name: Confirm cluster API is reachable
+  ansible.builtin.command: oc whoami
+  environment:
+    KUBECONFIG: "{{ aro_hcp_developer_tools_kubeconfig }}"
+  changed_when: false

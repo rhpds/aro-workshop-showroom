@@ -1,0 +1,69 @@
+---
+# 9 control plane + 3 data plane + 1 service = 13 managed identities
+
+- name: Create control plane managed identities
+  ansible.builtin.command: >-
+    az identity create
+    --name "{{ aro_hcp_cluster_name }}-cp-{{ item }}"
+    --resource-group "{{ aro_hcp_cluster_rg }}"
+  loop:
+    - cluster-api-azure
+    - control-plane
+    - cloud-controller-manager
+    - ingress
+    - disk-csi-driver
+    - file-csi-driver
+    - image-registry
+    - cloud-network-config
+    - kms
+  register: r_cp_mi_create
+  ignore_errors: true
+
+- name: Confirm control plane managed identities exist
+  ansible.builtin.assert:
+    that: >-
+      item.rc == 0 or ('already exists' in (item.stderr | default('')))
+    fail_msg: "Failed to create control plane managed identity"
+  loop: "{{ r_cp_mi_create.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Create data plane managed identities
+  ansible.builtin.command: >-
+    az identity create
+    --name "{{ aro_hcp_cluster_name }}-dp-{{ item }}"
+    --resource-group "{{ aro_hcp_cluster_rg }}"
+  loop:
+    - disk-csi-driver
+    - file-csi-driver
+    - image-registry
+  register: r_dp_mi_create
+  ignore_errors: true
+
+- name: Confirm data plane managed identities exist
+  ansible.builtin.assert:
+    that: >-
+      item.rc == 0 or ('already exists' in (item.stderr | default('')))
+    fail_msg: "Failed to create data plane managed identity"
+  loop: "{{ r_dp_mi_create.results }}"
+  loop_control:
+    label: "{{ item.item }}"
+
+- name: Create service managed identity
+  ansible.builtin.command: >-
+    az identity create
+    --name "{{ aro_hcp_cluster_name }}-service-managed-identity"
+    --resource-group "{{ aro_hcp_cluster_rg }}"
+  register: r_service_mi_create
+  ignore_errors: true
+
+- name: Confirm service managed identity exists
+  ansible.builtin.assert:
+    that: >-
+      r_service_mi_create.rc == 0
+      or ('already exists' in (r_service_mi_create.stderr | default('')))
+    fail_msg: "Failed to create service managed identity"
+
+# Capture all resource IDs and principal IDs into a single dict
+- name: Capture managed identity IDs
+  ansible.builtin.include_tasks: capture_mi_ids.yml

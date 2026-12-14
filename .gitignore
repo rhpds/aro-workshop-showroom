@@ -1,3 +1,15 @@
 .cache/
+.venv/
+__pycache__/
+*.pyc
 *.swp
 www/
+node_modules/
+automation/vars/local.yml
+automation/playbooks/provision-user-info.yaml
+automation/playbooks/provision-user-data.yaml
+automation/playbooks/*-user-info.yaml
+automation/playbooks/*-user-data.yaml
+automation/playbooks/*-user-body.yaml
+references/
+.history/
